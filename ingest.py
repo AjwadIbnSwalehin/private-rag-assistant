@@ -1,7 +1,5 @@
-"""Load documents, split them into chunks, embed them with Ollama and store them in ChromaDB.
-
-Run this once, and again whenever you add or change documents in the docs/ folder.
-"""
+"""Keep the ChromaDB index in step with the docs/ folder."""
+import hashlib
 import time
 from pathlib import Path
 
@@ -9,74 +7,83 @@ import chromadb
 import ollama
 from pypdf import PdfReader
 
-DOCS_DIR = Path("docs")          # put your PDFs / .txt / .md files here
-DB_DIR = "chroma_db"             # ChromaDB saves its data in this folder
+DOCS_DIR = Path("docs")
+DB_DIR = "chroma_db"
 COLLECTION = "docs"
 EMBED_MODEL = "nomic-embed-text"
-CHUNK_WORDS = 300                # roughly a few paragraphs per chunk
-OVERLAP_WORDS = 50               # overlap so sentences aren't cut off between chunks
-BATCH_SIZE = 32                  # how many chunks to embed per call to Ollama
+CHUNK_WORDS = 300
+OVERLAP_WORDS = 50
+BATCH_SIZE = 32
 SUPPORTED = {".pdf", ".txt", ".md"}
 
 
-def read_file(path: Path) -> str:
-    """Return the plain text of a PDF, .txt or .md file."""
+def read_file(path):
     if path.suffix.lower() == ".pdf":
-        reader = PdfReader(path)
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
+        return "\n".join(page.extract_text() or "" for page in PdfReader(path).pages)
     return path.read_text(encoding="utf-8", errors="ignore")
 
 
-def chunk_text(text: str) -> list[str]:
-    """Split text into overlapping chunks of CHUNK_WORDS words."""
+def chunk_text(text):
     words = text.split()
-    step = CHUNK_WORDS - OVERLAP_WORDS
     chunks = []
-    for start in range(0, len(words), step):
+    for start in range(0, len(words), CHUNK_WORDS - OVERLAP_WORDS):
         chunks.append(" ".join(words[start:start + CHUNK_WORDS]))
         if start + CHUNK_WORDS >= len(words):
             break
     return chunks
 
 
-def main() -> None:
-    files = sorted(p for p in DOCS_DIR.rglob("*") if p.suffix.lower() in SUPPORTED)
-    if not files:
-        print(f"No documents found. Put PDF, .txt or .md files in the '{DOCS_DIR}' folder.")
+def fingerprint(path):
+    """Changes if the file's contents or the indexing settings change."""
+    settings = f"{EMBED_MODEL}-{CHUNK_WORDS}-{OVERLAP_WORDS}".encode()
+    return hashlib.sha256(path.read_bytes() + settings).hexdigest()
+
+
+def main():
+    if not DOCS_DIR.is_dir():
+        print("No docs folder found. Run this from your project folder.")
         return
-
-    client = chromadb.PersistentClient(path=DB_DIR)
-    # Start fresh each time so re-running doesn't create duplicates.
-    try:
-        client.delete_collection(COLLECTION)
-    except Exception:
-        pass
-    collection = client.create_collection(COLLECTION)
-
     start_time = time.perf_counter()
-    total_chunks = 0
+    client = chromadb.PersistentClient(path=DB_DIR)
+    collection = client.get_or_create_collection(COLLECTION)
 
-    for path in files:
-        chunks = chunk_text(read_file(path))
-        if not chunks:
-            print(f"  skipped {path.name} (no text found)")
+    stored = collection.get(include=["metadatas"])["metadatas"]
+    indexed = {m["source"]: m.get("hash") for m in stored}
+    files = {p.relative_to(DOCS_DIR).as_posix(): p
+             for p in DOCS_DIR.rglob("*") if p.suffix.lower() in SUPPORTED}
+
+    for name in indexed.keys() - files.keys():
+        collection.delete(where={"source": name})
+        print(f"  removed   {name}")
+
+    unchanged = 0
+    for name, path in sorted(files.items()):
+        file_hash = fingerprint(path)
+        if indexed.get(name) == file_hash:
+            unchanged += 1
             continue
 
+        chunks = chunk_text(read_file(path))
+        embeddings = []
         for b in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[b:b + BATCH_SIZE]
-            embeddings = ollama.embed(model=EMBED_MODEL, input=batch)["embeddings"]
-            collection.add(
-                ids=[f"{path.name}-{b + i}" for i in range(len(batch))],
-                documents=batch,
-                embeddings=embeddings,
-                metadatas=[{"source": path.name, "chunk": b + i} for i in range(len(batch))],
-            )
+            embeddings += ollama.embed(model=EMBED_MODEL, input=batch)["embeddings"]
 
-        total_chunks += len(chunks)
-        print(f"  {path.name}: {len(chunks)} chunks")
+        status = "updated" if name in indexed else "added"
+        collection.delete(where={"source": name})  # drop the old version
+        if not chunks:
+            print(f"  skipped   {name} (no text found)")
+            continue
+        collection.add(
+            ids=[f"{name}-{i}" for i in range(len(chunks))],
+            documents=chunks,
+            embeddings=embeddings,
+            metadatas=[{"source": name, "chunk": i, "hash": file_hash}
+                       for i in range(len(chunks))],
+        )
+        print(f"  {status:9} {name}")
 
-    elapsed = time.perf_counter() - start_time
-    print(f"\nIndexed {total_chunks} chunks from {len(files)} files in {elapsed:.1f}s.")
+    print(f"\n{unchanged} unchanged. Done in {time.perf_counter() - start_time:.1f}s.")
 
 
 if __name__ == "__main__":

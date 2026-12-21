@@ -48,6 +48,7 @@ def answer(collection, question: str) -> None:
     response = ollama.chat(
         model=CHAT_MODEL,
         messages=[{"role": "user", "content": PROMPT.format(sources=sources, question=question)}],
+        options={"temperature": 0},
     )
     elapsed = time.perf_counter() - start
 

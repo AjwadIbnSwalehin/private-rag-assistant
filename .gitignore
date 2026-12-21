@@ -1,0 +1,11 @@
+# documents and database
+docs/
+chroma_db/
+
+# Python clutter and virtual environment
+__pycache__/
+*.pyc
+.venv/
+
+# secrets
+.env

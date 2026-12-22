@@ -27,41 +27,32 @@ Question: {question}
 Answer:"""
 
 
-def answer(collection, question: str) -> None:
+def get_answer(collection, question):
     start = time.perf_counter()
-
-    # 1. Turn the question into an embedding, using the same model as the documents.
     question_embedding = ollama.embed(model=EMBED_MODEL, input=question)["embeddings"][0]
-
-    # 2. Find the chunks whose embeddings are closest to the question's.
     results = collection.query(query_embeddings=[question_embedding], n_results=TOP_K)
     chunks = results["documents"][0]
     metadatas = results["metadatas"][0]
-
-    # 3. Number the chunks so the model can cite them.
     sources = "\n\n".join(
         f"[{i}] (from {meta['source']})\n{chunk}"
         for i, (chunk, meta) in enumerate(zip(chunks, metadatas), start=1)
     )
-
-    # 4. Ask the local LLM to answer from those chunks only.
     response = ollama.chat(
         model=CHAT_MODEL,
         messages=[{"role": "user", "content": PROMPT.format(sources=sources, question=question)}],
         options={"temperature": 0},
     )
     elapsed = time.perf_counter() - start
+    return response["message"]["content"], metadatas, elapsed
 
-    print("\n" + response["message"]["content"])
+
+def answer(collection, question):
+    text, metadatas, elapsed = get_answer(collection, question)
+    print("\n" + text)
     print("\nSources:")
     for i, meta in enumerate(metadatas, start=1):
         print(f"  [{i}] {meta['source']} (chunk {meta['chunk']})")
-
-    # Speed figures for your evaluation and slides.
-    tokens = response["eval_count"]
-    duration_ns = response["eval_duration"]
-    speed = f", {tokens / (duration_ns / 1e9):.1f} tokens/sec" if tokens and duration_ns else ""
-    print(f"\nAnswered in {elapsed:.1f}s{speed}\n")
+    print(f"\nAnswered in {elapsed:.1f}s\n")
 
 
 def main() -> None:

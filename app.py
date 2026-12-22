@@ -50,10 +50,11 @@ if question:
     else:
         st.chat_message("user").write(question)
         with st.spinner("Searching your documents..."):
-            text, metadatas, elapsed = ask.get_answer(collection, question, include_restricted=is_admin)
+            text, metadatas, elapsed, stats = ask.get_answer(collection, question, include_restricted=is_admin)
         with st.chat_message("assistant"):
             st.write(text)
-            st.caption(f"Answered in {elapsed:.1f}s")
+            st.caption(f"Answered in {elapsed:.1f}s · {stats['in']} tokens in · "
+           f"{stats['out']} out · {stats['speed']:.0f} tokens/sec")
             with st.expander("Sources"):
                 for i, meta in enumerate(metadatas, start=1):
                     st.write(f"[{i}] {meta['source']} (chunk {meta['chunk']})")

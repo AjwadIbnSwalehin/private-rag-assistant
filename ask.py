@@ -49,16 +49,23 @@ def get_answer(collection, question, include_restricted=False):
         options={"temperature": 0},
     )
     elapsed = time.perf_counter() - start
-    return response["message"]["content"], metadatas, elapsed
+    stats = {
+        "in": response["prompt_eval_count"] or 0,
+        "out": response["eval_count"] or 0,
+        "speed": (response["eval_count"] or 0) / ((response["eval_duration"] or 0) / 1e9 or 1),
+    }
+    return response["message"]["content"], metadatas, elapsed, stats
 
 
 def answer(collection, question):
-    text, metadatas, elapsed = get_answer(collection, question)
+    text, metadatas, elapsed, stats = get_answer(collection, question)
     print("\n" + text)
     print("\nSources:")
     for i, meta in enumerate(metadatas, start=1):
         print(f"  [{i}] {meta['source']} (chunk {meta['chunk']})")
-    print(f"\nAnswered in {elapsed:.1f}s\n")
+    print(f"\nAnswered in {elapsed:.1f}s, {stats['speed']:.1f} tokens/sec "
+          f"({stats['in']} tokens in, {stats['out']} out)\n")
+    
 
 
 def main() -> None:

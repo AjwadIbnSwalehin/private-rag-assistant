@@ -35,7 +35,7 @@ def chunk_text(text):
 
 def fingerprint(path):
     """Changes if the file's contents or the indexing settings change."""
-    settings = f"{EMBED_MODEL}-{CHUNK_WORDS}-{OVERLAP_WORDS}".encode()
+    settings = f"{EMBED_MODEL}-{CHUNK_WORDS}-{OVERLAP_WORDS}-v2".encode()
     return hashlib.sha256(path.read_bytes() + settings).hexdigest()
 
 
@@ -78,8 +78,9 @@ def main():
             ids=[f"{name}-{i}" for i in range(len(chunks))],
             documents=chunks,
             embeddings=embeddings,
-            metadatas=[{"source": name, "chunk": i, "hash": file_hash}
-                       for i in range(len(chunks))],
+            metadatas=[{"source": name, "chunk": i, "hash": file_hash,
+                        "restricted": name.startswith("restricted/")}
+                        for i in range(len(chunks))],
         )
         print(f"  {status:9} {name}")
 

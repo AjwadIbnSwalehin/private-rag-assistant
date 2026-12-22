@@ -31,10 +31,12 @@ Question: {question}
 Answer:"""
 
 
-def get_answer(collection, question):
+def get_answer(collection, question, include_restricted=False):
     start = time.perf_counter()
     question_embedding = ollama.embed(model=EMBED_MODEL, input=question)["embeddings"][0]
-    results = collection.query(query_embeddings=[question_embedding], n_results=TOP_K)
+    where = None if include_restricted else {"restricted": False}
+    results = collection.query(query_embeddings=[question_embedding],
+                            n_results=TOP_K, where=where)
     chunks = results["documents"][0]
     metadatas = results["metadatas"][0]
     sources = "\n\n".join(

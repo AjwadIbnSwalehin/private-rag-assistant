@@ -22,14 +22,18 @@ with st.sidebar:
     if is_admin:
         uploads = st.file_uploader("Add or update", type=["pdf", "txt", "md"],
                                    accept_multiple_files=True)
+        managers_only = st.checkbox("Managers only")
         if uploads and st.button("Save and index"):
+            folder = ingest.DOCS_DIR / "restricted" if managers_only else ingest.DOCS_DIR
+            folder.mkdir(exist_ok=True)
             for file in uploads:
-                (ingest.DOCS_DIR / Path(file.name).name).write_bytes(file.getvalue())
+                (folder / Path(file.name).name).write_bytes(file.getvalue())
             with st.spinner("Indexing..."):
                 ingest.main()
             st.success("Documents indexed")
 
-        names = sorted(p.name for p in ingest.DOCS_DIR.iterdir() if p.is_file())
+        names = sorted(p.relative_to(ingest.DOCS_DIR).as_posix()
+                       for p in ingest.DOCS_DIR.rglob("*") if p.is_file())
         choice = st.selectbox("Remove a document", names, index=None)
         if choice and st.button("Remove"):
             (ingest.DOCS_DIR / choice).unlink()
@@ -46,7 +50,7 @@ if question:
     else:
         st.chat_message("user").write(question)
         with st.spinner("Searching your documents..."):
-            text, metadatas, elapsed = ask.get_answer(collection, question)
+            text, metadatas, elapsed = ask.get_answer(collection, question, include_restricted=is_admin)
         with st.chat_message("assistant"):
             st.write(text)
             st.caption(f"Answered in {elapsed:.1f}s")

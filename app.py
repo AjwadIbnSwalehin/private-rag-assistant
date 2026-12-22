@@ -1,5 +1,6 @@
 from pathlib import Path
-
+import hmac
+import os
 import chromadb
 import streamlit as st
 
@@ -10,23 +11,30 @@ st.title("Private Document Assistant")
 ingest.DOCS_DIR.mkdir(exist_ok=True)
 
 with st.sidebar:
-    st.header("Documents")
-    uploads = st.file_uploader("Add or update", type=["pdf", "txt", "md"],
-                               accept_multiple_files=True)
-    if uploads and st.button("Save and index"):
-        for file in uploads:
-            # .name strips any folder path from the filename
-            (ingest.DOCS_DIR / Path(file.name).name).write_bytes(file.getvalue())
-        with st.spinner("Indexing..."):
-            ingest.main()
-        st.success("Documents indexed")
+    st.header("Admin")
+    password = st.text_input("Admin password", type="password")
+    expected = os.environ.get("ADMIN_PASSWORD", "")
+    is_admin = bool(expected) and hmac.compare_digest(password.encode(), expected.encode())
 
-    names = sorted(p.name for p in ingest.DOCS_DIR.iterdir() if p.is_file())
-    choice = st.selectbox("Remove a document", names, index=None)
-    if choice and st.button("Remove"):
-        (ingest.DOCS_DIR / choice).unlink()
-        ingest.main()
-        st.rerun()
+    if password and not is_admin:
+        st.error("Incorrect password")
+
+    if is_admin:
+        uploads = st.file_uploader("Add or update", type=["pdf", "txt", "md"],
+                                   accept_multiple_files=True)
+        if uploads and st.button("Save and index"):
+            for file in uploads:
+                (ingest.DOCS_DIR / Path(file.name).name).write_bytes(file.getvalue())
+            with st.spinner("Indexing..."):
+                ingest.main()
+            st.success("Documents indexed")
+
+        names = sorted(p.name for p in ingest.DOCS_DIR.iterdir() if p.is_file())
+        choice = st.selectbox("Remove a document", names, index=None)
+        if choice and st.button("Remove"):
+            (ingest.DOCS_DIR / choice).unlink()
+            ingest.main()
+            st.rerun()
 
 client = chromadb.PersistentClient(path=ask.DB_DIR)
 collection = client.get_or_create_collection(ask.COLLECTION)
